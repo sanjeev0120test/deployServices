@@ -2,6 +2,10 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /services/fastify-service
+    groups:
+      fastify-service:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     cooldown:
@@ -13,6 +17,10 @@ updates:
 
   - package-ecosystem: npm
     directory: /services/nextjs-service
+    groups:
+      nextjs-service:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     cooldown:
@@ -24,6 +32,10 @@ updates:
 
   - package-ecosystem: pip
     directory: /services/fastapi-service
+    groups:
+      fastapi-service:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     cooldown:
@@ -35,6 +47,10 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    groups:
+      github-actions:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     cooldown:
@@ -46,6 +62,10 @@ updates:
 
   - package-ecosystem: docker
     directory: /services/fastapi-service
+    groups:
+      docker-fastapi-service:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     cooldown:
@@ -67,6 +87,10 @@ updates:
 
   - package-ecosystem: docker
     directory: /services/fastify-service
+    groups:
+      docker-fastify-service:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     cooldown:
@@ -88,6 +112,10 @@ updates:
 
   - package-ecosystem: docker
     directory: /services/nextjs-service
+    groups:
+      docker-nextjs-service:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     cooldown:
@@ -109,6 +137,10 @@ updates:
 
   - package-ecosystem: terraform
     directory: /terraform
+    groups:
+      terraform:
+        patterns:
+          - "*"
     schedule:
       interval: weekly
     cooldown:
