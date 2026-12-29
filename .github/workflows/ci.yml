@@ -14,6 +14,10 @@ env:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     timeout-minutes: 2
@@ -57,13 +61,15 @@ jobs:
 
       - name: Setup Python
         if: matrix.lang == 'python'
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: ${{ matrix.path }}/requirements.txt
 
       - name: Install ruff
         if: matrix.lang == 'python'
-        run: pip install ruff
+        run: pip install ruff==0.17.7
 
       - name: Run ruff
         if: matrix.lang == 'python'
@@ -110,9 +116,11 @@ jobs:
 
       - name: Setup Python
         if: matrix.lang == 'python'
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: ${{ matrix.path }}/requirements.txt
 
       - name: Install Python dependencies
         if: matrix.lang == 'python'
@@ -124,10 +132,9 @@ jobs:
         working-directory: ${{ matrix.path }}
 
   build:
-    timeout-minutes: 2
+    timeout-minutes: 3
     name: Build (${{ matrix.service }})
     runs-on: ubuntu-latest
-    needs: [lint, test]
     strategy:
       fail-fast: false
       matrix:
@@ -143,45 +150,48 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Build Docker image
-        run: docker build -t ${{ matrix.service }}:ci-${{ github.sha }} ${{ matrix.path }}
-
-      - name: Save image for scan job
-        run: |
-          docker save ${{ matrix.service }}:ci-${{ github.sha }} -o /tmp/${{ matrix.service }}.tar
-
-      - name: Upload image artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          name: image-${{ matrix.service }}
-          path: /tmp/${{ matrix.service }}.tar
-          retention-days: 1
+          context: ${{ matrix.path }}
+          tags: ${{ matrix.service }}:ci-${{ github.sha }}
+          load: true
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
   scan:
-    timeout-minutes: 2
+    timeout-minutes: 3
     name: Scan (${{ matrix.service }})
     runs-on: ubuntu-latest
-    needs: [build]
     strategy:
       fail-fast: false
       matrix:
         include:
           - service: fastify-service
+            path: services/fastify-service
           - service: nextjs-service
+            path: services/nextjs-service
           - service: fastapi-service
+            path: services/fastapi-service
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Download image artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: image-${{ matrix.service }}
-          path: /tmp
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Load Docker image
-        run: docker load -i /tmp/${{ matrix.service }}.tar
+      - name: Build Docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.path }}
+          tags: ${{ matrix.service }}:ci-${{ github.sha }}
+          load: true
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
       - name: Trivy vulnerability scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -192,34 +202,21 @@ jobs:
           severity: CRITICAL,HIGH
 
   e2e:
-    timeout-minutes: 2
+    timeout-minutes: 4
     name: E2E Tests
     runs-on: ubuntu-latest
-    needs: [build]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Download all image artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          path: /tmp/images
-
-      - name: Load all Docker images
-        run: |
-          for svc in fastify-service nextjs-service fastapi-service; do
-            docker load -i /tmp/images/image-${svc}/${svc}.tar
-            docker tag ${svc}:ci-${{ github.sha }} ${svc}:latest
-          done
-
       - name: Start services with Docker Compose
-        run: docker compose up -d --no-build
+        run: docker compose up -d --build
 
       - name: Wait for services to be healthy
         run: |
           echo "Waiting for services..."
-          for i in $(seq 1 12); do
+          for i in $(seq 1 40); do
             HEALTHY=0
             for url in http://localhost:3001/health http://localhost:3002/api/health http://localhost:8000/health; do
               STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 "$url" 2>/dev/null || echo "000")
@@ -232,8 +229,8 @@ jobs:
               echo "All 3 services healthy!"
               break
             fi
-            echo "  Attempt $i/12 - $HEALTHY/3 healthy"
-            sleep 3
+            echo "  Attempt $i/40 - $HEALTHY/3 healthy"
+            sleep 1
           done
           if [ "$HEALTHY" -lt 3 ]; then
             echo "ERROR: Not all services became healthy"
