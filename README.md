@@ -648,7 +648,7 @@ ghcr.io/sanjeev0120test/deployservices/fastify-service:latest
 | Job | Tool | What It Does | Why This Tool |
 |-----|------|--------------|---------------|
 | **terraform** | `hashicorp/setup-terraform` + `terraform fmt -check` + `terraform validate` | Checks formatting then validates all `.tf` files (no backend needed) | Catches IaC errors before any real infrastructure is touched; `fmt -check` enforces canonical HCL style |
-| **gitleaks** | `gitleaks/gitleaks-action@v2` | Scans full Git history for secrets and credentials | `GITLEAKS_ENABLE_COMMENTS: "false"` prevents 403 errors on forks; `.gitleaksignore` suppresses known false positives |
+| **gitleaks** | `gitleaks/gitleaks-action` pinned to the v3 commit SHA | Scans full Git history for secrets and credentials | `GITLEAKS_ENABLE_COMMENTS: "false"` prevents 403 errors on forks; `.gitleaksignore` suppresses known false positives |
 | **actionlint** | Direct binary download from GitHub releases | Lints every `*.yml` workflow file for syntax, type, and logic errors | More thorough than schema validation alone; catches invalid action refs and shell script bugs inside `run:` steps |
 | **shellcheck** | Pre-installed on `ubuntu-latest` runners | Static analysis on `tests/e2e/run.sh`, `scripts/deploy.sh`, `scripts/setup-kind.sh` | Run as a dedicated job so its findings are distinct and reported separately from actionlint |
 
