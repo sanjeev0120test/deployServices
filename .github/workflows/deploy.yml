@@ -81,9 +81,12 @@ jobs:
       pull-requests: write
       actions: write
       statuses: write
+      checks: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # An earlier image-tag update may have landed after this run was queued.
+          ref: main
           persist-credentials: false
 
       - name: Compute image prefix
@@ -181,4 +184,11 @@ jobs:
           fi
           status "deploy checks" success "Dispatched checks passed" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # The auto-merge sweep does not wait, so let other checks (CodeQL) finish.
+          for _ in $(seq 1 30); do
+            pending="$(gh pr view "$branch" --json statusCheckRollup \
+              --jq '[.statusCheckRollup[]? | select(.__typename == "CheckRun" and .status != "COMPLETED")] | length' || echo 0)"
+            [ "$pending" = 0 ] && break
+            sleep 10
+          done
           gh workflow run auto-merge.yml --ref main
