@@ -3,20 +3,30 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # Merging an image-tag update must not start another deploy.
+    paths-ignore:
+      - helm/deploy-services/values.yaml
+      - "**/*.md"
   workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   build-and-push:
     timeout-minutes: 15
     name: Build & Push (${{ matrix.service }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -61,15 +71,20 @@ jobs:
           docker push ${{ steps.meta.outputs.latest_tag }}
 
   update-manifests:
-    timeout-minutes: 15
+    timeout-minutes: 30
     name: Update Helm image tags
     runs-on: ubuntu-latest
     needs: [build-and-push]
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Compute image prefix
         id: prefix
@@ -93,11 +108,77 @@ jobs:
         run: |
           git diff --quiet helm/deploy-services/values.yaml && echo "changed=false" >> "$GITHUB_OUTPUT" || echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      - name: Commit updated manifests
+      # The main ruleset blocks direct pushes, so the update goes through a PR.
+      # A GITHUB_TOKEN PR starts no workflows, and checks from dispatched runs do
+      # not count toward the ruleset. Each job result is therefore copied to a
+      # commit status of the same name on the tested commit.
+      - name: Open pull request, run checks, hand off to auto-merge
         if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git config user.name "Sanjeev Mishra"
-          git config user.email "70067566+sanjeev0120test@users.noreply.github.com"
+          set -euo pipefail
+          branch="deploy/image-tags-${GITHUB_SHA::12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          title="ci: update image tags to ${GITHUB_SHA}"
+
+          # Only the newest image-tag update matters.
+          gh pr list --state open --limit 100 --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("deploy/image-tags-")) | .number' |
+            while read -r old; do
+              gh pr close "$old" --delete-branch --comment "Superseded by ${GITHUB_SHA}."
+            done
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
           git add helm/deploy-services/values.yaml
-          git commit -m "ci: update image tags to ${{ github.sha }}"
-          git push
+          git commit -m "$title"
+          sha="$(git rev-parse HEAD)"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "$title" \
+            --body "Points the Helm chart at the images built from ${GITHUB_SHA}. Auto-merge lands this once every check is green."
+
+          status() {
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context="$1" -f state="$2" \
+              -f description="$3" -f target_url="$4" >/dev/null
+          }
+          status "deploy checks" pending "Waiting for dispatched checks" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+          runs=()
+          for wf in ci.yml platform-guards.yml helm-validate.yml; do
+            gh workflow run "$wf" --ref "$branch"
+            id=""
+            for _ in $(seq 1 30); do
+              id="$(gh run list --workflow "$wf" --branch "$branch" --commit "$sha" \
+                --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+              [ -n "$id" ] && break
+              sleep 5
+            done
+            if [ -z "$id" ]; then
+              echo "::error::dispatched $wf run did not appear for $sha"
+              exit 1
+            fi
+            runs+=("$id")
+          done
+
+          failed=0
+          for id in "${runs[@]}"; do
+            gh run watch "$id" --exit-status --interval 20 >/dev/null || failed=1
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+              --jq '.jobs[] | [.name, (if .conclusion == "success" or .conclusion == "skipped" then "success" else "failure" end), .html_url] | @tsv' |
+              while IFS=$'\t' read -r name state url; do
+                status "$name" "$state" "Dispatched run: $state" "$url"
+              done
+          done
+
+          if [ "$failed" -ne 0 ]; then
+            status "deploy checks" failure "Dispatched checks failed" \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "::error::checks failed for $branch"
+            exit 1
+          fi
+          status "deploy checks" success "Dispatched checks passed" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh workflow run auto-merge.yml --ref main

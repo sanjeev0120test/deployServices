@@ -94,8 +94,8 @@ Built for hands-on practice with containerization, orchestration, observability 
 
 | Service | Runtime | Framework | Language | Port | Purpose |
 |---------|---------|-----------|----------|------|---------|
-| fastify-service | Node.js 20 (Alpine) | Fastify 5 | TypeScript 5 | 3001 | High-performance REST API — items CRUD |
-| nextjs-service | Node.js 20 (Alpine) | Next.js 15 (App Router) | TypeScript 5 | 3002 | Full-stack React + API routes — products CRUD |
+| fastify-service | Node.js 22 (Alpine) | Fastify 5 | TypeScript 5 | 3001 | High-performance REST API — items CRUD |
+| nextjs-service | Node.js 22 (Alpine) | Next.js 16 (App Router) | TypeScript 5 | 3002 | Full-stack React + API routes — products CRUD |
 | fastapi-service | Python 3.12 (Slim) | FastAPI 0.135 + Uvicorn | Python 3.12 | 8000 | Async REST API — orders CRUD |
 
 ### Observability
@@ -182,7 +182,7 @@ deployServices/
 │   │   │   ├── plugins/metrics.ts    # prom-client histogram + /metrics route
 │   │   │   └── routes/               # health.ts, items.ts (CRUD endpoints)
 │   │   ├── tests/items.test.ts       # Vitest unit tests
-│   │   ├── Dockerfile                # Multi-stage: node:20-alpine build → runtime
+│   │   ├── Dockerfile                # Multi-stage: node:22-alpine build → runtime
 │   │   ├── package.json
 │   │   └── tsconfig.json
 │   │
@@ -251,7 +251,7 @@ deployServices/
 |------|--------------------------|--------------|
 | Docker Desktop | [Download installer](https://docs.docker.com/desktop/install/windows-install/) | Container runtime + Docker Compose engine |
 | Git (includes Bash + Make) | `winget install Git.Git` | Version control + GNU Make via Git Bash |
-| Node.js 20+ | `winget install OpenJS.NodeJS.LTS` | JavaScript runtime for Fastify and Next.js services |
+| Node.js 22+ | `winget install OpenJS.NodeJS.LTS` | JavaScript runtime for Fastify and Next.js services |
 | Python 3.12+ | `winget install Python.Python.3.12` | Python runtime for FastAPI service |
 | Kind | `winget install Kubernetes.kind` | Local multi-node K8s clusters inside Docker |
 | kubectl | `winget install Kubernetes.kubectl` | Kubernetes CLI |
@@ -590,15 +590,15 @@ This project ships with **six GitHub Actions workflows**, each serving a distinc
 │  Build & Push (3x)   │     │  Update Helm Manifests   │
 │                      │     │                          │
 │  docker build        │────►│  sed update values.yaml  │
-│  docker push GHCR    │     │  git commit + push       │
-│  :sha + :latest      │     │  (auto-commit by CI)     │
+│  docker push GHCR    │     │  open PR + run CI        │
+│  :sha + :latest      │     │  (auto-merged when green)│
 └──────────────────────┘     └──────────────────────────┘
 ```
 
 | Stage | What It Does | Why |
 |-------|--------------|-----|
 | **Build & Push** (3x matrix) | Builds each service, pushes to `ghcr.io/<owner>/<repo>/<service>` with git SHA + `latest` tags | Immutable image tags tied to specific commits enable reliable rollbacks |
-| **Update Helm Manifests** | Updates `values.yaml` with new image references, auto-commits to `main` | Keeps Helm chart always pointing to the latest validated images |
+| **Update Helm Manifests** | Updates `values.yaml` with new image references, opens a pull request, runs CI and the platform guards on it, and hands it to auto-merge | Keeps Helm chart always pointing to the latest validated images |
 
 **Image naming convention:**
 ```
@@ -657,8 +657,8 @@ ghcr.io/sanjeev0120test/deployservices/fastify-service:latest
 ### Setting Up CI/CD for Your Fork
 
 1. **Fork** the repository on GitHub.
-2. Go to **Settings → Actions → General → Workflow permissions** → select **Read and write permissions**.
-   - **Why:** The Deploy workflow needs `packages: write` to push images to GHCR and `contents: write` to auto-commit Helm values updates.
+2. Go to **Settings → Actions → General → Workflow permissions** → enable **Allow GitHub Actions to create and approve pull requests**.
+   - **Why:** The Deploy workflow opens a pull request for Helm values updates. Each job requests its own write permissions.
 3. No secrets configuration needed — `GITHUB_TOKEN` is auto-provided by GitHub Actions.
 
 **How to trigger workflows:**
