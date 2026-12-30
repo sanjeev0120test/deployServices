@@ -6,7 +6,7 @@ fastifyService:
   replicaCount: 2
   image:
     repository: ghcr.io/sanjeev0120test/deployservices/fastify-service
-    tag: 858344e7afa4682978f9e569a67f629d0ce0f85d
+    tag: 6b012999aaba3e91ceddc16974d3c34010dd824b
     pullPolicy: IfNotPresent
   port: 3001
   resources:
@@ -48,7 +48,7 @@ nextjsService:
   replicaCount: 2
   image:
     repository: ghcr.io/sanjeev0120test/deployservices/nextjs-service
-    tag: 858344e7afa4682978f9e569a67f629d0ce0f85d
+    tag: 6b012999aaba3e91ceddc16974d3c34010dd824b
     pullPolicy: IfNotPresent
   port: 3002
   readOnlyRootFilesystem: false
@@ -91,7 +91,7 @@ fastapiService:
   replicaCount: 2
   image:
     repository: ghcr.io/sanjeev0120test/deployservices/fastapi-service
-    tag: 858344e7afa4682978f9e569a67f629d0ce0f85d
+    tag: 6b012999aaba3e91ceddc16974d3c34010dd824b
     pullPolicy: IfNotPresent
   port: 8000
   readOnlyRootFilesystem: false
